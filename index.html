@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hamster Odyssey - Caméra Orientée</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #96e0ff; font-family: 'Segoe UI', sans-serif; user-select: none; }
+        
+        #ui {
+            position: absolute; top: 15px; left: 15px; color: white;
+            background: rgba(0,0,0,0.7); padding: 15px 22px; border-radius: 12px;
+            pointer-events: none; box-shadow: 0 4px 15px rgba(0,0,0,0.3); z-index: 5;
+        }
+        #health-bar-container {
+            width: 200px; height: 18px; background: #444; border-radius: 9px;
+            overflow: hidden; margin-top: 8px; border: 2px solid #222; position: relative;
+        }
+        #health-bar {
+            width: 100%; height: 100%; background: linear-gradient(90deg, #ff416c, #ff4b2b);
+            transition: width 0.1s linear;
+        }
+        #shield-indicator {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 229, 255, 0.7); display: none; text-align: center;
+            font-size: 11px; font-weight: bold; color: black; line-height: 18px;
+        }
+        #damage-flash {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255, 0, 0, 0.3); pointer-events: none; opacity: 0;
+            transition: opacity 0.15s ease-out; z-index: 4;
+        }
+
+        #dialogue-box {
+            position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%);
+            background: rgba(15, 15, 20, 0.9); border: 2px solid #ffd700; color: white;
+            padding: 15px 25px; border-radius: 12px; width: 60%; max-width: 500px;
+            text-align: center; display: none; box-shadow: 0 5px 20px rgba(0,0,0,0.5); z-index: 10;
+        }
+
+        #inventory-hud {
+            position: absolute; bottom: 20px; right: 20px;
+            display: none; gap: 10px; background: rgba(0, 0, 0, 0.7);
+            padding: 12px; border-radius: 12px; border: 2px solid #ffd700; z-index: 5;
+        }
+        .slot {
+            width: 50px; height: 50px; background: #2a2a2a; border: 2px solid #555;
+            border-radius: 8px; display: flex; align-items: center; justify-content: center;
+            font-size: 24px; position: relative; color: white;
+        }
+        .slot.equipped { border-color: #00ffcc; box-shadow: 0 0 10px #00ffcc; }
+        .slot-label {
+            position: absolute; top: -8px; left: 4px; font-size: 9px;
+            background: #00ffcc; color: black; padding: 1px 4px; font-weight: bold; border-radius: 3px;
+        }
+
+        #inventory-modal {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            width: 320px; background: rgba(20, 20, 20, 0.95); border: 3px solid #ffd700;
+            border-radius: 15px; color: white; padding: 20px; display: none; flex-direction: column;
+            box-shadow: 0 0 25px rgba(0,0,0,0.8); z-index: 100;
+        }
+        .inv-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 15px; }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+<div id="damage-flash"></div>
+
+<div id="ui">
+    <h2 style="margin:0 0 5px 0; color: #ffd700;">🐹 Hamster Odyssey</h2>
+    <b>Mouvements :</b> ZQSD / Flèches<br>
+    <b>Sauter :</b> Espace | <b>Parler :</b> F<br>
+    <b>Attaquer / Tirer :</b> Clic Droit ou E<br>
+    <b>Changer d'arme :</b> Touches 1 et 2<br>
+    <b>Sac :</b> Touche I
+    <div id="health-bar-container">
+        <div id="health-bar"></div>
+        <div id="shield-indicator">🛡️ INVINCIBLE !</div>
+    </div>
+    <div style="margin-top: 5px; font-size: 13px; color: #aaffaa;" id="hp-text">PV : 10 / 10</div>
+    <div style="margin-top: 8px; font-weight: bold; color: #ffd700;" id="score-text">Trouve le Vieux Sage !</div>
+</div>
+
+<div id="dialogue-box">
+    <h3 style="margin:0 0 5px 0; color:#ffd700;" id="dialogue-speaker">🧙‍♂️ Vieux Sage</h3>
+    <p id="dialogue-text" style="margin:0; font-size:14px;"></p>
+</div>
+
+<div id="inventory-hud">
+    <div class="slot equipped" id="hud-weapon-slot">
+        <span class="slot-label">ÉPÉE (1)</span>
+        <span id="weapon-icon">🗡️</span>
+    </div>
+    <div class="slot" id="hud-slingshot-slot">
+        <span class="slot-label" style="background:#ff9900;">LANCE-P (2)</span>
+        <span id="slingshot-icon">🔒</span>
+    </div>
+    <div class="slot">
+        <span class="slot-label" style="background:#00e5ff;">BOUCLIER</span>
+        <span id="shield-icon">❌</span>
+    </div>
+</div>
+
+<div id="inventory-modal">
+    <h2 style="margin:0; text-align:center; color:#ffd700;">Sac à Dos</h2>
+    <div class="inv-grid">
+        <div class="slot equipped"><span class="slot-label">ÉPÉE</span><span id="inv-weapon-icon">🗡️</span></div>
+        <div class="slot"><span class="slot-label" style="background:#ff9900;">LANCE-P</span><span id="inv-slingshot-icon">🔒</span></div>
+        <div class="slot"><span class="slot-label" style="background:#00e5ff;">BOUCLIER</span><span id="inv-shield-icon">❌</span></div>
+        <div class="slot"></div>
+    </div>
+</div>
+
+<script>
+window.addEventListener('contextmenu', e => e.preventDefault());
+
+// --- 1. INITIALISATION SCÈNE ---
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x96e0ff);
+scene.fog = new THREE.FogExp2(0x96e0ff, 0.005);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+// --- 2. LUMIÈRES ---
+scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+const sunLight = new THREE.DirectionalLight(0xffffff, 1.0);
+sunLight.position.set(40, 60, 40);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.width = 2048; sunLight.shadow.mapSize.height = 2048;
+scene.add(sunLight);
+
+// --- 3. MATÉRIAUX ---
+const matBody = new THREE.MeshStandardMaterial({ color: 0xe67e22, roughness: 0.5 });
+const matWhite = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
+const matPink = new THREE.MeshStandardMaterial({ color: 0xffb6c1, roughness: 0.6 });
+const matEye = new THREE.MeshBasicMaterial({ color: 0x111111 });
+const matRatBody = new THREE.MeshStandardMaterial({ color: 0x555555, roughness: 0.7 });
+const matRatEye = new THREE.MeshBasicMaterial({ color: 0xff0000 });
+const matCatBody = new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.6 });
+const matCatEye = new THREE.MeshBasicMaterial({ color: 0xffff00 });
+
+// --- 4. TERRAIN, HERBE & MONTAGNES ---
+const groundSize = 120;
+const groundMat = new THREE.MeshStandardMaterial({ color: 0x4e9f3d, roughness: 0.8 });
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(groundSize * 2, groundSize * 2), groundMat);
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
+scene.add(ground);
+
+// Herbe
+const grassGeo = new THREE.ConeGeometry(0.1, 0.7, 4);
+const grassMat = new THREE.MeshStandardMaterial({ color: 0x6ac93e, roughness: 0.6 });
+const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, 1000);
+const dummy = new THREE.Object3D();
+for (let i = 0; i < 1000; i++) {
+    dummy.position.set((Math.random()-0.5)*230, 0.35, (Math.random()-0.5)*230);
+    dummy.scale.set(1+Math.random()*0.5, 0.8+Math.random()*0.5, 1);
+    dummy.updateMatrix(); grassInst.setMatrixAt(i, dummy.matrix);
+}
+scene.add(grassInst);
+
+// Montagnes
+const mountMat = new THREE.MeshStandardMaterial({ color: 0x666666, roughness: 0.9 });
+const mountInst = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 6), mountMat, 60);
+for (let i = 0; i < 60; i++) {
+    const angle = (i / 60) * Math.PI * 2;
+    const dist = groundSize + 20 + Math.random() * 10;
+    const scaleY = 30 + Math.random() * 30;
+    dummy.position.set(Math.cos(angle)*dist, scaleY*0.5 - 2, Math.sin(angle)*dist);
+    dummy.scale.set(20+Math.random()*10, scaleY, 20+Math.random()*10);
+    dummy.rotation.y = Math.random()*Math.PI;
+    dummy.updateMatrix(); mountInst.setMatrixAt(i, dummy.matrix);
+}
+scene.add(mountInst);
+
+// --- 5. PARKOUR & CABANE ---
+const platforms = [];
+const platformMat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.9 });
+const platCoords = [
+    {x: 15, y: 1.8, z: -15, w: 3, d: 3}, {x: 19, y: 4.2, z: -18, w: 3, d: 3},
+    {x: 24, y: 6.8, z: -16, w: 3, d: 3}, {x: 26, y: 9.8, z: -11, w: 3, d: 3},
+    {x: 22, y: 12.8, z: -6, w: 3, d: 3}, {x: 16, y: 15.5, z: -8, w: 7, d: 7}
+];
+platCoords.forEach(p => {
+    const plat = new THREE.Mesh(new THREE.BoxGeometry(p.w, 0.7, p.d), platformMat);
+    plat.position.set(p.x, p.y, p.z); plat.receiveShadow = true; plat.castShadow = true;
+    scene.add(plat); platforms.push(plat);
+});
+
+// Cabane
+const cabinMat = new THREE.MeshStandardMaterial({ color: 0x5c4033 });
+const cabin = new THREE.Group();
+const roof = new THREE.Mesh(new THREE.ConeGeometry(4.5, 2.5, 4), new THREE.MeshStandardMaterial({color: 0x8b0000}));
+roof.position.y = 4; roof.rotation.y = Math.PI/4;
+const wall = new THREE.Mesh(new THREE.BoxGeometry(5, 3, 5), cabinMat); wall.position.y = 1.5;
+cabin.add(wall, roof); cabin.position.set(16, 15.8, -8);
+scene.add(cabin);
+
+const shieldAura = new THREE.Mesh(new THREE.SphereGeometry(0.8, 16, 16), new THREE.MeshBasicMaterial({color: 0x00e5ff, wireframe:true}));
+shieldAura.position.set(16, 17.5, -8); scene.add(shieldAura);
+
+// --- 6. CRÉATION MODÈLES DÉTAILLÉS ---
+function createEyes(group, y, z, dist, size = 0.12, mat = matEye) {
+    const eyeGeo = new THREE.SphereGeometry(size, 16, 12);
+    const eyeL = new THREE.Mesh(eyeGeo, mat); eyeL.position.set(-dist, y, z);
+    const eyeR = eyeL.clone(); eyeR.position.x = dist;
+    group.add(eyeL, eyeR);
+}
+
+function createOreilles(group, y, z, dist, matPelage) {
+    const earGeo = new THREE.SphereGeometry(0.25, 16, 16);
+    const earL = new THREE.Mesh(earGeo, matPelage); earL.position.set(-dist, y, z);
+    earL.scale.set(0.7, 1.2, 0.6);
+    const innerEar = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 12), matPink);
+    innerEar.position.z = 0.1; innerEar.scale.set(0.7, 1, 0.5);
+    earL.add(innerEar);
+    const earR = earL.clone(); earR.position.x = dist;
+    group.add(earL, earR);
+}
+
+// JOUEUR
+const hamsterGroup = new THREE.Group();
+const body = new THREE.Mesh(new THREE.SphereGeometry(0.85, 32, 24), matBody);
+body.position.y = 0.65; body.scale.set(1.1, 1.25, 1); body.castShadow = true;
+hamsterGroup.add(body);
+const belly = new THREE.Mesh(new THREE.SphereGeometry(0.7, 24, 16), matWhite);
+belly.position.set(0, 0.5, 0.4); belly.scale.set(0.95, 1.1, 0.5);
+hamsterGroup.add(belly);
+
+createEyes(hamsterGroup, 1.0, 0.85, 0.35);
+createOreilles(hamsterGroup, 1.35, -0.1, 0.55, matBody);
+const nez = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 10), matPink);
+nez.position.set(0, 0.85, 1.05); hamsterGroup.add(nez);
+
+const shieldBubble = new THREE.Mesh(new THREE.SphereGeometry(1.5, 16, 16), new THREE.MeshBasicMaterial({color: 0x00e5ff, transparent:true, opacity:0.3, wireframe:true}));
+shieldBubble.visible = false; hamsterGroup.add(shieldBubble);
+
+// Épée & Lance-pierre
+const rightArm = new THREE.Group(); rightArm.position.set(0.6, 0.6, 0.4);
+const sword = new THREE.Group();
+const bladeMat = new THREE.MeshStandardMaterial({color: 0x8b5a2b});
+const blade = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.2, 0.2), bladeMat);
+blade.position.y = 0.6; sword.add(blade); sword.rotation.x = Math.PI/3; sword.visible = false;
+rightArm.add(sword);
+
+const slingshotMesh = new THREE.Group();
+const slingWood = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.6), new THREE.MeshStandardMaterial({color: 0x5c4033}));
+const slingY1 = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.4), new THREE.MeshStandardMaterial({color: 0x5c4033}));
+slingY1.position.set(0.1, 0.4, 0); slingY1.rotation.z = -Math.PI/6;
+const slingY2 = slingY1.clone(); slingY2.position.x = -0.1; slingY2.rotation.z = Math.PI/6;
+slingshotMesh.add(slingWood, slingY1, slingY2);
+slingshotMesh.position.set(0, 0.3, 0.2); slingshotMesh.rotation.x = Math.PI/4;
+slingshotMesh.visible = false;
+rightArm.add(slingshotMesh);
+
+hamsterGroup.add(rightArm);
+scene.add(hamsterGroup);
+
+// VIEUX SAGE
+const sageGroup = new THREE.Group();
+const matSageBody = new THREE.MeshStandardMaterial({ color: 0xd2b48c });
+const sageBody = new THREE.Mesh(new THREE.SphereGeometry(0.85, 32, 24), matSageBody);
+sageBody.position.y = 0.65; sageBody.scale.set(1.1, 1.25, 1);
+sageGroup.add(sageBody);
+
+createEyes(sageGroup, 1.0, 0.85, 0.35);
+createOreilles(sageGroup, 1.35, -0.1, 0.55, matSageBody);
+const beard = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.8, 16), new THREE.MeshStandardMaterial({color:0xeeeeee}));
+beard.rotation.x = Math.PI/4; beard.position.set(0, 0.5, 0.75); sageGroup.add(beard);
+const hat = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.1, 16), new THREE.MeshStandardMaterial({color: 0x4169e1}));
+hat.position.y = 1.6; sageGroup.add(hat);
+
+sageGroup.position.set(0, 0.15, -12);
+scene.add(sageGroup);
+
+// CRÉATION DES RATS
+const rats = [];
+function spawnRat() {
+    const rat = new THREE.Group();
+    const rBody = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 12), matRatBody);
+    rBody.position.y = 0.35; rBody.scale.set(0.8, 0.7, 1.3); rBody.castShadow = true;
+    rat.add(rBody);
+    const rHead = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.6, 12), matRatBody);
+    rHead.rotation.x = -Math.PI/2; rHead.position.set(0, 0.35, 0.7);
+    rat.add(rHead);
+    
+    createEyes(rat, 0.45, 0.75, 0.15, 0.06, matRatEye);
+    const rEarGeo = new THREE.SphereGeometry(0.15, 12, 12);
+    const rEarL = new THREE.Mesh(rEarGeo, matRatBody); rEarL.position.set(-0.25, 0.6, 0.3);
+    rat.add(rEarL, rEarL.clone()); rat.children[rat.children.length-1].position.x = 0.25;
+    const rTail = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.01, 1.2), matPink);
+    rTail.rotation.x = Math.PI/3; rTail.position.set(0, 0.2, -0.9);
+    rat.add(rTail);
+
+    rat.position.set((Math.random()-0.5)*160, 0, (Math.random()-0.5)*160 + 20);
+    scene.add(rat); 
+    // timer d'attaque ajouté aux rats
+    rats.push({mesh:rat, hp:2, speed:4.5, isHit:false, attackTimer: 0});
+}
+for (let i = 0; i < 15; i++) spawnRat();
+
+// CRÉATION DES CHATS
+const cats = [];
+const catPositions = [{x: -80, z: -80}, {x: 80, z: -80}, {x: -80, z: 80}];
+function spawnCats() {
+    catPositions.forEach((pos) => {
+        const cat = new THREE.Group();
+        const cBody = new THREE.Mesh(new THREE.SphereGeometry(1.2, 16, 16), matCatBody);
+        cBody.position.y = 1.0; cBody.scale.set(0.9, 0.9, 1.5); cBody.castShadow = true;
+        cat.add(cBody);
+        const cHead = new THREE.Mesh(new THREE.SphereGeometry(0.8, 16, 16), matCatBody);
+        cHead.position.set(0, 1.6, 1.1); cat.add(cHead);
+        const cEarGeo = new THREE.ConeGeometry(0.3, 0.6, 4);
+        const cEarL = new THREE.Mesh(cEarGeo, matCatBody); cEarL.position.set(-0.4, 2.3, 1.1);
+        const cEarR = cEarL.clone(); cEarR.position.x = 0.4;
+        cat.add(cEarL, cEarR);
+        createEyes(cat, 1.7, 1.75, 0.35, 0.15, matCatEye);
+
+        cat.position.set(pos.x, 0, pos.z);
+        scene.add(cat);
+        cats.push({mesh: cat, hp: 5, speed: 3.5, attackTimer: 0, isHit: false});
+    });
+}
+spawnCats();
+
+// PROJECTILES
+const bullets = [];
+function shootBullet() {
+    const bullet = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), new THREE.MeshStandardMaterial({color: 0x444444}));
+    bullet.position.set(hPos.x, hPos.y + 1, hPos.z);
+    const dir = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), hamsterGroup.rotation.y);
+    scene.add(bullet);
+    bullets.push({mesh: bullet, dir: dir, life: 1.5});
+}
+
+// --- 7. VARIABLES ET CONTRÔLES ---
+let maxHP = 10, playerHP = 10, killedRats = 0, killedCats = 0, questState = 0, weaponDamage = 1;
+let activeWeapon = 'sword', hasSlingshot = false;
+let hasShield = false, isInvincible = false, shieldCd = 0, invincTimer = 0;
+let hPos = new THREE.Vector3(0, 0.15, 0), vY = 0, isGrounded = false;
+let isAttacking = false, attackTimer = 0, invOpen = false;
+
+// Angle cible de la caméra pour suivre la direction du hamster
+let targetCamAngle = 0;
+let currentCamAngle = 0;
+
+const keys = {};
+window.addEventListener('keydown', e => {
+    const k = e.key.toLowerCase(); keys[k] = true;
+    if (k === 'e' && questState > 0 && !isAttacking) triggerAttack();
+    if (k === 'f') interactSage();
+    if (k === '1' && questState > 0) switchWeapon('sword');
+    if (k === '2' && hasSlingshot) switchWeapon('slingshot');
+
+    if ((k === 'i' || k === 'tab') && questState > 0) {
+        e.preventDefault(); invOpen = !invOpen;
+        document.getElementById('inventory-modal').style.display = invOpen ? 'flex' : 'none';
+    }
+});
+window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+window.addEventListener('mousedown', e => { if (e.button === 2 && questState > 0) triggerAttack(); });
+
+function switchWeapon(type) {
+    activeWeapon = type;
+    if (type === 'sword') {
+        sword.visible = true; slingshotMesh.visible = false;
+        document.getElementById('hud-weapon-slot').classList.add('equipped');
+        document.getElementById('hud-slingshot-slot').classList.remove('equipped');
+    } else if (type === 'slingshot') {
+        sword.visible = false; slingshotMesh.visible = true;
+        document.getElementById('hud-weapon-slot').classList.remove('equipped');
+        document.getElementById('hud-slingshot-slot').classList.add('equipped');
+    }
+}
+
+function triggerAttack() {
+    if (activeWeapon === 'sword') { isAttacking = true; attackTimer = 0; }
+    else if (activeWeapon === 'slingshot') { shootBullet(); }
+}
+
+function interactSage() {
+    if (hPos.distanceTo(sageGroup.position) > 4) return;
+    const dBox = document.getElementById('dialogue-box'); dBox.style.display = 'block';
+    document.getElementById('dialogue-speaker').innerText = "🧙‍♂️ Vieux Sage";
+    const dText = document.getElementById('dialogue-text');
+    
+    if (questState === 0) {
+        questState = 1; sword.visible = true;
+        document.getElementById('inventory-hud').style.display = 'flex';
+        document.getElementById('score-text').innerText = "Rats vaincus : 0 / 15";
+        dText.innerText = "« Prends cette ÉPÉE EN BOIS et élimine 15 rats ! Prends garde aux 3 CHATS aux coins du monde ! »";
+    } else if (questState === 1 && killedRats < 15) {
+        dText.innerText = `« Encore ${15 - killedRats} rats à vaincre ! »`;
+    } else if (questState === 1 && killedRats >= 15) {
+        questState = 2; weaponDamage = 2;
+        blade.material = new THREE.MeshStandardMaterial({color: 0x777777});
+        document.getElementById('weapon-icon').innerText = "🗿⚔️";
+        document.getElementById('inv-weapon-icon').innerText = "🗿⚔️";
+        document.getElementById('score-text').innerText = "Épée en Pierre débloquée ! Élimine les 3 Chats !";
+        dText.innerText = "« Voici l'ÉPÉE EN PIERRE ! Va détruire les 3 CHATS sauvages ! »";
+    } else if (questState === 2 && killedCats < 3) {
+        dText.innerText = `« Il reste ${3 - killedCats} chats féroces à éliminer ! »`;
+    } else {
+        dText.innerText = "« Tu es le champion absolu ! »";
+    }
+    setTimeout(() => dBox.style.display = 'none', 5000);
+}
+
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 1000);
+
+// --- 8. BOUCLE PRINCIPALE ---
+const clock = new THREE.Clock();
+
+function animate() {
+    requestAnimationFrame(animate);
+    const delta = clock.getDelta();
+
+    // Soin continu
+    if (playerHP < maxHP && playerHP > 0) {
+        playerHP = Math.min(maxHP, playerHP + 0.5 * delta);
+        document.getElementById('health-bar').style.width = (playerHP / maxHP * 100) + '%';
+        document.getElementById('hp-text').innerText = `PV : ${Math.ceil(playerHP)} / 10`;
+    }
+
+    // Déplacements & Direction de la caméra
+    if (!invOpen) {
+        let move = new THREE.Vector3(
+            (keys['d']||keys['arrowright']?1:0)-(keys['q']||keys['a']||keys['arrowleft']?1:0),
+            0,
+            (keys['s']||keys['arrowdown']?1:0)-(keys['z']||keys['w']||keys['arrowup']?1:0)
+        ).normalize();
+
+        if (move.length() > 0) {
+            hPos.x += move.x * 12 * delta;
+            hPos.z += move.z * 12 * delta;
+
+            const targetRot = Math.atan2(move.x, move.z);
+            let diff = targetRot - hamsterGroup.rotation.y;
+            while(diff > Math.PI) diff -= Math.PI*2;
+            while(diff < -Math.PI) diff += Math.PI*2;
+            hamsterGroup.rotation.y += diff * 0.15;
+
+            // Mettre à jour l'angle cible de la caméra pour se placer derrière la direction
+            targetCamAngle = targetRot;
+        }
+
+        if ((keys[' ']||keys['space']) && isGrounded) { vY = 16.5; isGrounded = false; }
+    }
+
+    // Physique
+    vY -= 35 * delta; hPos.y += vY * delta;
+    let grounded = false;
+    if (hPos.y <= 0) { hPos.y = 0; vY = 0; grounded = true; }
+    else {
+        platforms.forEach(p => {
+            if (hPos.x > p.position.x-1.7 && hPos.x < p.position.x+1.7 && hPos.z > p.position.z-1.7 && hPos.z < p.position.z+1.7 && hPos.y > p.position.y+0.2 && hPos.y < p.position.y+0.8 && vY <= 0) {
+                hPos.y = p.position.y + 0.35; vY = 0; grounded = true;
+            }
+        });
+    }
+    isGrounded = grounded; hamsterGroup.position.copy(hPos);
+
+    // Bouclier
+    if (!hasShield && hPos.distanceTo(new THREE.Vector3(16, 15.8, -8)) < 3) {
+        hasShield = true;
+        document.getElementById('shield-icon').innerText = "🛡️";
+        document.getElementById('inv-shield-icon').innerText = "🛡️";
+        scene.remove(shieldAura);
+        document.getElementById('dialogue-speaker').innerText = "🛡️ Bouclier Antique";
+        document.getElementById('dialogue-text').innerText = "Bouclier actif : Invincible 3s toutes les 10s !";
+        document.getElementById('dialogue-box').style.display = 'block';
+        setTimeout(() => document.getElementById('dialogue-box').style.display = 'none', 5000);
+    }
+
+    if (hasShield) {
+        if (!isInvincible) {
+            shieldCd += delta;
+            if (shieldCd >= 10) { 
+                isInvincible = true; invincTimer = 0; shieldBubble.visible = true;
+                document.getElementById('shield-indicator').style.display = 'block';
+            }
+        } else {
+            invincTimer += delta; shieldBubble.rotation.y += delta*3;
+            if (invincTimer >= 3) {
+                isInvincible = false; shieldCd = 0; shieldBubble.visible = false;
+                document.getElementById('shield-indicator').style.display = 'none';
+            }
+        }
+    }
+
+    // --- CAMÉRA DYNAMIQUE SUIVANT LA DIRECTION DU MOVEMENT ---
+    let angleDiff = targetCamAngle - currentCamAngle;
+    while(angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+    while(angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+    currentCamAngle += angleDiff * 0.05; // Transition fluide du regard de la caméra
+
+    const camDistance = 12;
+    const camHeight = 7;
+    
+    // Positionne la caméra DERRIÈRE l'orientation du hamster
+    const camX = hPos.x - Math.sin(currentCamAngle) * camDistance;
+    const camZ = hPos.z - Math.cos(currentCamAngle) * camDistance;
+    
+    camera.position.set(camX, hPos.y + camHeight, camZ);
+    camera.lookAt(hPos.x, hPos.y + 1, hPos.z);
+
+    // Attaque Épée
+    if (isAttacking && activeWeapon === 'sword') {
+        attackTimer += delta;
+        if (attackTimer <= 0.25) {
+            rightArm.rotation.y = -Math.sin((attackTimer/0.25)*Math.PI)*2;
+            rats.forEach(r => {
+                if (r.hp > 0 && !r.isHit && hPos.distanceTo(r.mesh.position) < 2.8) {
+                    r.hp -= weaponDamage; r.isHit = true;
+                    if (r.hp <= 0) { scene.remove(r.mesh); killedRats++; if (questState === 1) document.getElementById('score-text').innerText = `Rats vaincus : ${killedRats} / 15`; }
+                }
+            });
+            cats.forEach(c => {
+                if (c.hp > 0 && !c.isHit && hPos.distanceTo(c.mesh.position) < 3.2) {
+                    c.hp -= weaponDamage; c.isHit = true;
+                    if (c.hp <= 0) { scene.remove(c.mesh); killedCats++; checkCatQuest(); }
+                }
+            });
+        } else { isAttacking = false; rightArm.rotation.y = 0; rats.forEach(r => r.isHit = false); cats.forEach(c => c.isHit = false); }
+    }
+
+    // Projectiles
+    for (let i = bullets.length - 1; i >= 0; i--) {
+        const b = bullets[i];
+        b.mesh.position.addScaledVector(b.dir, 25 * delta);
+        b.life -= delta;
+        rats.forEach(r => {
+            if (r.hp > 0 && b.mesh.position.distanceTo(r.mesh.position) < 1.5) {
+                r.hp -= 2; b.life = 0; if (r.hp <= 0) { scene.remove(r.mesh); killedRats++; }
+            }
+        });
+        cats.forEach(c => {
+            if (c.hp > 0 && b.mesh.position.distanceTo(c.mesh.position) < 2.0) {
+                c.hp -= 2; b.life = 0; if (c.hp <= 0) { scene.remove(c.mesh); killedCats++; checkCatQuest(); }
+            }
+        });
+        if (b.life <= 0) { scene.remove(b.mesh); bullets.splice(i, 1); }
+    }
+
+    // IA RATS (Attaque ralentie : 1 coup par seconde maxi !)
+    rats.forEach(r => {
+        if (r.hp <= 0) return;
+        const d = r.mesh.position.distanceTo(hPos);
+        if (d < 20) {
+            const dir = hPos.clone().sub(r.mesh.position).normalize();
+            r.mesh.position.x += dir.x * r.speed * delta; r.mesh.position.z += dir.z * r.speed * delta;
+            r.mesh.rotation.y = Math.atan2(dir.x, dir.z);
+
+            r.attackTimer += delta;
+            if (d < 1.3 && !isInvincible && playerHP > 0 && r.attackTimer >= 1.0) { // Attaque seulement toutes les 1.0s !
+                playerHP -= 1;
+                r.attackTimer = 0;
+                updateHPUI();
+            }
+        }
+    });
+
+    // IA CHATS (Attaque à 1.2s d'intervalle)
+    cats.forEach(c => {
+        if (c.hp <= 0) return;
+        const d = c.mesh.position.distanceTo(hPos);
+        if (d < 25) {
+            const dir = hPos.clone().sub(c.mesh.position).normalize();
+            c.mesh.position.x += dir.x * c.speed * delta; c.mesh.position.z += dir.z * c.speed * delta;
+            c.mesh.rotation.y = Math.atan2(dir.x, dir.z);
+
+            c.attackTimer += delta;
+            if (d < 2.0 && !isInvincible && playerHP > 0 && c.attackTimer >= 1.2) {
+                playerHP -= 2;
+                c.attackTimer = 0;
+                updateHPUI();
+            }
+        }
+    });
+
+    renderer.render(scene, camera);
+}
+
+function updateHPUI() {
+    document.getElementById('health-bar').style.width = (Math.max(0, playerHP) / maxHP * 100) + '%';
+    document.getElementById('hp-text').innerText = `PV : ${Math.max(0, Math.ceil(playerHP))} / 10`;
+    document.getElementById('damage-flash').style.opacity = 0.5;
+    setTimeout(() => document.getElementById('damage-flash').style.opacity = 0, 100);
+    if (playerHP <= 0) { alert("Game Over ! Recommence ta quête 🐀"); location.reload(); }
+}
+
+function checkCatQuest() {
+    document.getElementById('score-text').innerText = `Chats éliminés : ${killedCats} / 3`;
+    if (killedCats >= 3 && !hasSlingshot) {
+        hasSlingshot = true;
+        document.getElementById('slingshot-icon').innerText = "🎯";
+        document.getElementById('inv-slingshot-icon').innerText = "🎯";
+        document.getElementById('dialogue-speaker').innerText = "🎯 LANCE-PIERRE DÉBLOQUÉ !";
+        document.getElementById('dialogue-text').innerText = "Tu as battu les 3 Chats ! Touche '2' pour sélectionner ton Lance-Pierre !";
+        document.getElementById('dialogue-box').style.display = 'block';
+        setTimeout(() => document.getElementById('dialogue-box').style.display = 'none', 6000);
+    }
+}
+
+window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth/window.innerHeight; camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+animate();
+</script>
+</body>
+</html>
